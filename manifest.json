@@ -1,0 +1,12 @@
+{
+  "name": "AI Style Analyzer",
+  "id": "REPLACE_WITH_YOUR_OWN_PLUGIN_ID",
+  "api": "1.0.0",
+  "main": "code.js",
+  "ui": "src/ui.html",
+  "editorType": ["figma"],
+  "networkAccess": {
+    "allowedDomains": ["https://your-backend.example.com"],
+    "devAllowedDomains": ["http://localhost:3001"]
+  }
+}

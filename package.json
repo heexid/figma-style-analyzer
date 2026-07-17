@@ -1,0 +1,14 @@
+{
+  "name": "figma-style-analyzer",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "build": "esbuild src/code.ts --bundle --outfile=code.js --target=es2017",
+    "watch": "esbuild src/code.ts --bundle --outfile=code.js --target=es2017 --watch"
+  },
+  "devDependencies": {
+    "@figma/plugin-typings": "^1.90.0",
+    "esbuild": "^0.20.2",
+    "typescript": "^5.4.5"
+  }
+}

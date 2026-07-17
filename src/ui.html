@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8" />
+<style>
+  :root {
+    --border: #e6e6e6;
+    --text: #1a1a1a;
+    --muted: #8c8c8c;
+    --accent: #18a0fb;
+    --accent-hover: #0d8ee0;
+    --bg-soft: #f7f7f7;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+    font-size: 12px;
+    color: var(--text);
+    padding: 16px;
+  }
+  h1 {
+    font-size: 13px;
+    font-weight: 600;
+    margin: 0 0 12px 0;
+  }
+  .selection-status {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 10px;
+    background: var(--bg-soft);
+    border-radius: 6px;
+    margin-bottom: 12px;
+    min-height: 16px;
+  }
+  .dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--muted);
+    flex-shrink: 0;
+  }
+  .dot.ok { background: #14ae5c; }
+  .dot.bad { background: #f24822; }
+  .row {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  select {
+    flex: 1;
+    font-size: 11px;
+    padding: 6px 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: white;
+    color: var(--text);
+  }
+  button {
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    border: none;
+    border-radius: 6px;
+    padding: 8px 12px;
+    cursor: pointer;
+  }
+  #analyzeBtn {
+    width: 100%;
+    background: var(--accent);
+    color: white;
+    padding: 9px;
+    margin-bottom: 12px;
+  }
+  #analyzeBtn:hover { background: var(--accent-hover); }
+  #analyzeBtn:disabled {
+    background: var(--border);
+    color: var(--muted);
+    cursor: not-allowed;
+  }
+  #result {
+    width: 100%;
+    min-height: 140px;
+    resize: vertical;
+    font-family: inherit;
+    font-size: 12px;
+    line-height: 1.5;
+    padding: 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text);
+  }
+  .actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 8px;
+  }
+  .actions button {
+    flex: 1;
+    background: var(--bg-soft);
+    color: var(--text);
+    border: 1px solid var(--border);
+  }
+  .actions button:hover { background: #efefef; }
+  .error {
+    color: #f24822;
+    font-size: 11px;
+    margin-top: 8px;
+    display: none;
+  }
+  .field-label {
+    font-size: 10px;
+    color: var(--muted);
+    margin-bottom: 4px;
+    display: block;
+  }
+  .backend-row {
+    margin-top: 14px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+  }
+  .backend-row input {
+    width: 100%;
+    font-size: 11px;
+    padding: 6px 8px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+</style>
+</head>
+<body>
+  <h1>AI Style Analyzer</h1>
+
+  <div class="selection-status" id="selectionStatus">
+    <span class="dot" id="selectionDot"></span>
+    <span id="selectionText">Select 2+ images to find their shared style</span>
+  </div>
+
+  <div class="row">
+    <div style="flex:1">
+      <span class="field-label">Prompt for</span>
+      <select id="mode">
+        <option value="generic">Generic (works anywhere)</option>
+        <option value="midjourney">Midjourney</option>
+        <option value="flux">Flux</option>
+        <option value="stable-diffusion">Stable Diffusion</option>
+        <option value="gpt-image">GPT Image</option>
+        <option value="ideogram">Ideogram</option>
+      </select>
+    </div>
+    <div style="flex:1">
+      <span class="field-label">Length</span>
+      <select id="length">
+        <option value="simple">Simple</option>
+        <option value="detailed" selected>Detailed</option>
+        <option value="professional">Professional</option>
+      </select>
+    </div>
+  </div>
+
+  <button id="analyzeBtn" disabled>Analyze Shared Style</button>
+
+  <textarea id="result" placeholder="Your generated style prompt will appear here…" readonly></textarea>
+
+  <div class="actions">
+    <button id="copyBtn">Copy Prompt</button>
+    <button id="copyMdBtn">Copy as Markdown</button>
+  </div>
+
+  <div class="error" id="errorBox"></div>
+
+  <div class="backend-row">
+    <span class="field-label">Backend URL (your server's /analyze endpoint)</span>
+    <input id="backendUrl" type="text" placeholder="http://localhost:3001/analyze" value="http://localhost:3001/analyze" />
+  </div>
+
+  <script>
+    const analyzeBtn = document.getElementById('analyzeBtn');
+    const resultBox = document.getElementById('result');
+    const errorBox = document.getElementById('errorBox');
+    const selectionDot = document.getElementById('selectionDot');
+    const selectionText = document.getElementById('selectionText');
+    const copyBtn = document.getElementById('copyBtn');
+    const copyMdBtn = document.getElementById('copyMdBtn');
+    const modeSelect = document.getElementById('mode');
+    const lengthSelect = document.getElementById('length');
+    const backendUrlInput = document.getElementById('backendUrl');
+
+    let imageCount = 0;
+    let pendingImageBytes = null; // resolved via a promise below
+
+    function setError(msg) {
+      if (msg) {
+        errorBox.textContent = msg;
+        errorBox.style.display = 'block';
+      } else {
+        errorBox.style.display = 'none';
+      }
+    }
+
+    function setLoading(loading) {
+      analyzeBtn.disabled = loading || imageCount === 0;
+      analyzeBtn.textContent = loading ? 'Analyzing…' : 'Analyze Shared Style';
+    }
+
+    window.onmessage = (event) => {
+      const msg = event.data.pluginMessage;
+      if (!msg) return;
+
+      if (msg.type === 'selection-change') {
+        const sel = msg.payload;
+        imageCount = sel.imageNodeNames.length;
+
+        if (sel.totalSelected === 0) {
+          selectionDot.className = 'dot';
+          selectionText.textContent = 'Select 2+ images to find their shared style';
+        } else if (imageCount === 0) {
+          selectionDot.className = 'dot bad';
+          selectionText.textContent = 'None of the selected layers have an image fill';
+        } else if (imageCount === 1) {
+          selectionDot.className = 'dot';
+          selectionText.textContent = `1 image selected — add more for a shared-style analysis`;
+        } else {
+          selectionDot.className = 'dot ok';
+          selectionText.textContent = `Ready: ${imageCount} images selected`;
+        }
+        analyzeBtn.disabled = imageCount === 0;
+      }
+
+      if (msg.type === 'image-bytes') {
+        if (pendingImageBytes) {
+          // payload is an array of { name, bytes: number[] }
+          pendingImageBytes(msg.payload.map((img) => ({ name: img.name, bytes: new Uint8Array(img.bytes) })));
+          pendingImageBytes = null;
+        }
+      }
+
+      if (msg.type === 'error') {
+        setLoading(false);
+        setError(msg.payload);
+      }
+    };
+
+    function requestImageBytes() {
+      return new Promise((resolve) => {
+        pendingImageBytes = resolve;
+        parent.postMessage({ pluginMessage: { type: 'get-image-bytes' } }, '*');
+      });
+    }
+
+    function bytesToBase64(bytes) {
+      let binary = '';
+      const chunkSize = 0x8000;
+      for (let i = 0; i < bytes.length; i += chunkSize) {
+        const chunk = bytes.subarray(i, i + chunkSize);
+        binary += String.fromCharCode.apply(null, chunk);
+      }
+      return btoa(binary);
+    }
+
+    function detectMediaType(bytes) {
+      // Minimal signature sniffing — Figma image fills are PNG, JPEG, or GIF.
+      if (bytes[0] === 0x89 && bytes[1] === 0x50) return 'image/png';
+      if (bytes[0] === 0xff && bytes[1] === 0xd8) return 'image/jpeg';
+      if (bytes[0] === 0x47 && bytes[1] === 0x49) return 'image/gif';
+      return 'image/png';
+    }
+
+    const MAX_IMAGES = 6;
+
+    analyzeBtn.addEventListener('click', async () => {
+      setError(null);
+      setLoading(true);
+      resultBox.value = '';
+
+      try {
+        const images = await requestImageBytes();
+
+        if (images.length > MAX_IMAGES) {
+          setError(`Using the first ${MAX_IMAGES} of ${images.length} selected images to keep this fast/cheap.`);
+        }
+        const capped = images.slice(0, MAX_IMAGES);
+
+        const payloadImages = capped.map((img) => ({
+          base64: bytesToBase64(img.bytes),
+          mediaType: detectMediaType(img.bytes),
+        }));
+
+        const backendUrl = backendUrlInput.value.trim();
+        if (!backendUrl) {
+          throw new Error('Set your backend URL first.');
+        }
+
+        const res = await fetch(backendUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            images: payloadImages,
+            mode: modeSelect.value,
+            length: lengthSelect.value,
+          }),
+        });
+
+        if (!res.ok) {
+          const text = await res.text();
+          throw new Error(`Backend error (${res.status}): ${text}`);
+        }
+
+        const data = await res.json();
+        resultBox.value = data.prompt || '(empty response)';
+      } catch (err) {
+        setError(err.message || 'Something went wrong.');
+      } finally {
+        setLoading(false);
+      }
+    });
+
+    copyBtn.addEventListener('click', () => {
+      if (!resultBox.value) return;
+      resultBox.select();
+      document.execCommand('copy');
+      parent.postMessage({ pluginMessage: { type: 'notify', payload: 'Prompt copied' } }, '*');
+    });
+
+    copyMdBtn.addEventListener('click', () => {
+      if (!resultBox.value) return;
+      const md = '```\n' + resultBox.value + '\n```';
+      navigator.clipboard.writeText(md).catch(() => {
+        resultBox.value = md;
+        resultBox.select();
+        document.execCommand('copy');
+      });
+      parent.postMessage({ pluginMessage: { type: 'notify', payload: 'Copied as Markdown' } }, '*');
+    });
+  </script>
+</body>
+</html>
